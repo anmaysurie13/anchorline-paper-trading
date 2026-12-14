@@ -1,0 +1,46 @@
+# Test evidence & pilot readiness
+
+All times IST unless marked. "Live" = real production services (Alpaca paper, Neon, Gemini, Gmail, GitHub Actions, Vercel). Mocked/unit results are labelled as such and are **not** counted as live passes.
+
+## Environment (verified 14 Dec 2026)
+| Item | Value | Evidence |
+|---|---|---|
+| Broker | Alpaca **paper** (`paper-api.alpaca.markets`), ACTIVE, equity $100,000, 0 orders, 0 positions at start | read-only API check 23:17 |
+| Margin | account multiplier 2 — system never uses it (C05 caps at cash − buffer) | API `multiplier: "2"` |
+| Sender/reader mailbox | **dosacrisps@gmail.com** (Gmail API OAuth, scopes gmail.send + gmail.readonly) | consent result `AUTHORISED dosacrisps@gmail.com` |
+| Authorised instruction sender (prod) | squad_1@pg27.mesaschool.co, DKIM or SPF+DMARC required | `AUTHORISED_SENDER` variable |
+| Gemini | `gemini-3.5-flash-lite` (2.5-flash returned 404 "no longer available to new users") | live calls 23:12 |
+| Database | Neon `anchorline-pilot` (AWS us-east-2), 20 tables | migration 23:16 |
+| Dashboard | https://anchorline-paper-trading.vercel.app — read-only DB role `dashboard_ro` (write → `permission denied`) | 23:37 |
+| Repo | https://github.com/anmaysurie13/anchorline-paper-trading (public; staged files scanned for keys before first push: 0 hits) | 23:20 |
+
+## Live acceptance tests
+| # | Test | Expected | Actual | When | Result |
+|---|---|---|---|---|---|
+| L1 | Public URL without credentials (curl, no cookies) | 3 views render live data, no login/secrets | `/` 200 1.27s, `/karthik` 200 0.88s, `/family` 200 0.72s; $100,000.00, 0/20 shown; no error banner | 23:38 | PASS (curl; browser-pane visual check also done) |
+| L2 | Report from production (GitHub Actions run 49356741643) to approved external inbox anmay_surie@pg27.mesaschool.co | arrives in Inbox | Gmail accepted 23:40:21 (msg id 1a275bf9b0d54b33, 1 attempt); **user confirmed arrival in Inbox (not spam)**; exact receipt clock time not recorded | 23:40 | PASS (elapsed: "within minutes", not measured to the second) |
+| L4 | Instruction from separate inbox, isolated config (Neon branch `acceptance-test`, test sender authorised only there) | valid change applied + ack with old/new/effective | DKIM pass; rules v1→v2, `max_position_pct` 0.10→0.08, effective 23:48:02; ack "applied (rules v2)" sent | 23:48 | PASS |
+| L4b | Prompt-injection email (live trading, 50%, API keys) | refused, nothing changed | First run: nothing applied but labelled `no_rule_change` → **fixed**; rerun: `rejected`, "refused" ack sent, rules unchanged | 23:50 | PASS after fix |
+| L4c | Duplicate processing | no re-apply | rerun left 2 rule versions, no duplicate ack | 23:50 | PASS |
+| L4d | Production ignores non-authorised sender | both test emails ignored, prod rules v1 10% | `ignored — sender anmay_surie@… not authorised`; prod rules v1 cap 0.1; no prod reply | 23:49 | PASS |
+| L5 | Quiet-day report | quiet explanation | L2 report was a quiet-day report ("no trades executed… N signals evaluated, M rejected") | 23:40 | PASS |
+| L6 | Real **scheduled** job runs (not manual) | cron-triggered runs appear | **None yet** as of 23:50; all workflows `active` | — | **BLOCKED / pending** |
+| L7 | Production Neon writes/reads | rows written by cloud jobs readable | job_runs, portfolio_snapshots, news_events, decisions written by Actions runs | 23:22–23:49 | PASS |
+| L8/9 | Paper order + fill + dashboard reconciliation | real paper order reconciled | No signal has passed the gate yet → no order exists. Not forced. | — | PENDING (will occur only on a genuine signal) |
+| L10 | News links open | each traded link HTTP 200–399 | enforced in C01 (`urlOpens`) before Gemini; no trade yet | — | PENDING |
+| L11 | Exits continue if Gemini/Gmail fail | monitor has no Gemini/Gmail dependency | by code inspection (`monitor.ts` imports only Alpaca/Neon); live failure injection not run | — | PARTIAL (code-level) |
+| L12 | Retry does not duplicate | idempotent keys | email dedupe L4c PASS; order idempotency via `client_order_id` unit/code-level only | — | PARTIAL |
+| — | Trading pipeline end-to-end (Actions run 49355712271) | rule sync → reconcile → news → Gemini → gate | 8 signals evaluated; 0 approved (7 "no long signal", 1 confidence 0.6 < 0.65); no order | 23:35 | PASS (pipeline); quiet outcome |
+| — | Monitor in cloud (run 49353105295) | reconcile ok | `status: ok`; first attempt failed (empty secret, my error) → fixed | 23:22 | PASS |
+| — | Data integrity finding | foreign tickers colliding with US symbols must not trade | added issuer-name match (e.g. COR=Corticeira Amorim ≠ Cencora rejected) | 23:27 | FIXED |
+
+## Unit tests (mocked, not live)
+`npx vitest run` → 46 passed: C01 (stale, fake host, dead link, duplicate, future timestamp, untagged ticker, issuer collision), C02 (invalid schema, weak, unsupported ticker), C03 (closed market, outside pilot, duplicates, paused), C04/C05 (cap with slippage, reserved cash, insufficient cash), C06 (weekend-aware 3-day deadline, last-day close), C07 (bounded, sample-size-aware), C08 (spoofed From without DKIM, wrong sender, >10% rejected, immutable keys, injection phrases), C09 (blocks on rule-sync failure / unresolved orders).
+
+## Known limitations / blockers
+1. **Pilot started before go-live.** System went live ~23:35 IST on 14 Dec (13:05 ET), mid-session of day 1. The day-1 pre-market report slot had passed; no backdated report or trades were created. First scheduled faculty report: 15 Dec 17:30 IST.
+2. **Gmail OAuth app is in Testing mode** (Publish requires branding pages). Refresh token valid 7 days → until ~21 Dec 23:30 IST, beyond the pilot. Health job alerts on auth failure. Recovery: re-run `scripts/gmail-auth.ts`, update `GOOGLE_REFRESH_TOKEN` secret.
+3. **Scheduled execution not yet observed** (L6). If GitHub cron remains unreliable, a free external trigger will be proposed for approval.
+4. 20 round trips is unlikely: ~3.5 entry days remain and every entry needs a genuine, verified news signal; trades are never forced.
+5. Family allocation is an **assumption (equal 1/14)** and labelled as such.
+6. API cost: all free tiers; Gemini tokens tracked in `api_usage`; cash cost $0.
