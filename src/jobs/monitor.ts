@@ -2,8 +2,34 @@ import { alpaca } from "@/lib/alpaca";
 import { q, audit } from "@/lib/db";
 import { activeRules } from "@/lib/rules";
 import { c06ExitDue } from "@/lib/checks";
-import { nyDate, tradingDaysHeld } from "@/lib/time";
+import { nyDate, tradingDaysHeld, addDays } from "@/lib/time";
 import { reconcile, tradingDays } from "./reconcile";
+
+/**
+ * Emergency path when Neon is unreachable: Alpaca-only. Holding age comes from Alpaca's own fill history,
+ * limits fall back to the hard case ceilings (3 trading days). Idempotent client_order_id per symbol/day.
+ */
+export async function emergencyExitsAlpacaOnly() {
+  const clock = await alpaca.clock();
+  if (!clock.is_open) return { emergency: true, note: "market closed" };
+  const today = nyDate();
+  const cal = (await alpaca.calendar(addDays(today, -15), addDays(today, 10))).map((d) => d.date);
+  const minutesToClose = (new Date(clock.next_close).getTime() - Date.now()) / 60000;
+  const lastPilotDay = cal.filter((d) => d <= "2026-12-18").pop() === today;
+  const positions = await alpaca.positions();
+  const orders = await alpaca.orders("closed", new Date(Date.now() - 14 * 86400_000).toISOString());
+  const out: unknown[] = [];
+  for (const p of positions) {
+    const lastBuy = orders.filter((o) => o.symbol === p.symbol && o.side === "buy" && o.filled_at).sort((a, b) => b.filled_at!.localeCompare(a.filled_at!))[0];
+    const held = lastBuy ? tradingDaysHeld(nyDate(new Date(lastBuy.filled_at!)), today, cal) : 3;
+    if (!(held >= 3 || (held >= 2 && minutesToClose < 120) || lastPilotDay)) { out.push({ symbol: p.symbol, held, hold: true }); continue; }
+    const cid = `ae-${today}-${p.symbol}`;
+    const existing = await alpaca.orderByClientId(cid);
+    const o = existing ?? await alpaca.submitOrder({ symbol: p.symbol, qty: Number(p.qty), side: "sell", client_order_id: cid });
+    out.push({ symbol: p.symbol, held, exit: o.id });
+  }
+  return { emergency: true, actions: out };
+}
 
 /**
  * C. Position monitor. Independent of Gemini, news and Gmail.

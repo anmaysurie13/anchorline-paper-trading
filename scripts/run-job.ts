@@ -1,7 +1,7 @@
 /** CLI entry used by GitHub Actions: `npx tsx scripts/run-job.ts <job>` */
 import { runJob } from "../src/jobs/runner";
 import { tradingJob } from "../src/jobs/trading";
-import { monitorJob } from "../src/jobs/monitor";
+import { monitorJob, emergencyExitsAlpacaOnly } from "../src/jobs/monitor";
 import { processEmail } from "../src/jobs/email";
 import { reportJob } from "../src/jobs/report";
 import { learningJob } from "../src/jobs/learning";
@@ -26,4 +26,9 @@ const lockName = name === "learning" ? "monitor" : name; // learning shares moni
 runJob(lockName, process.env.GITHUB_EVENT_NAME ?? "manual", jobs[name]).then((r) => {
   console.log(JSON.stringify(r, null, 2));
   process.exit(r.status === "error" ? 1 : 0);
+}).catch(async (e) => {
+  // Neon unreachable (lock/run row cannot be written). Mandatory exits must still happen.
+  console.error("job infrastructure failure:", String(e).slice(0, 300));
+  if (name === "monitor") console.log("EMERGENCY", JSON.stringify(await emergencyExitsAlpacaOnly().catch((x) => String(x))));
+  process.exit(1);
 });

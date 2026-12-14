@@ -11,7 +11,7 @@ export default function EquityChart({ data }: { data: { t: string; equity: numbe
           <defs><linearGradient id="eqfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#00c076" stopOpacity={0.35} /><stop offset="100%" stopColor="#00c076" stopOpacity={0} /></linearGradient></defs>
           <CartesianGrid stroke="#1c3357" vertical={false} />
           <XAxis dataKey="t" tickFormatter={fmt} tick={{ fontSize: 11, fill: "#8aa0bf" }} />
-          <YAxis domain={["auto", "auto"]} tickFormatter={(v) => `$${(v / 1000).toFixed(1)}k`} tick={{ fontSize: 11, fill: "#8aa0bf" }} width={56} />
+          <YAxis domain={["auto", "auto"]} tickFormatter={(v) => "$" + Math.round(v).toLocaleString("en-US")} tick={{ fontSize: 11, fill: "#8aa0bf" }} width={76} />
           <Tooltip contentStyle={{ background: "#0c1a2e", border: "1px solid #1c3357", color: "#dbe5f3" }} labelFormatter={(t) => fmt(String(t)) + " IST"} formatter={(v) => [`$${Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 })}`, "Equity"]} />
           <ReferenceLine y={100000} stroke="#f5b301" strokeDasharray="4 4" />
           <Area type="monotone" dataKey="equity" stroke="none" fill="url(#eqfill)" />

@@ -5,7 +5,7 @@
  */
 import { runJob } from "../src/jobs/runner";
 import { tradingJob } from "../src/jobs/trading";
-import { monitorJob } from "../src/jobs/monitor";
+import { monitorJob, emergencyExitsAlpacaOnly } from "../src/jobs/monitor";
 import { processEmail } from "../src/jobs/email";
 import { reportJob } from "../src/jobs/report";
 import { learningJob } from "../src/jobs/learning";
@@ -37,7 +37,10 @@ async function tick() {
   for (const [job, every, when, fn] of plan) {
     if (!when || !due(job, every)) continue;
     last[job] = Date.now();
-    const r = await runJob(job, "supervisor", fn);
+    const r = await runJob(job, "supervisor", fn).catch(async (e) => {
+      if (job === "monitor") return { status: "emergency", detail: await emergencyExitsAlpacaOnly().catch((x) => String(x)), error: String(e) };
+      return { status: "error", error: String(e) };
+    });
     console.log(new Date().toISOString(), job, r.status, r.status === "error" ? String((r as { error?: string }).error).slice(0, 200) : "");
   }
 }
