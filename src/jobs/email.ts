@@ -29,6 +29,14 @@ export async function processEmail() {
     catch (e) { await q("UPDATE email_events SET auth_pass=true, auth_detail=$2, status='error', detail=$3 WHERE gmail_id=$1", [m.id, auth.reason, "Gemini parse failed: " + String(e).slice(0, 300)]);
       await q("DELETE FROM email_events WHERE gmail_id=$1", [m.id]); // allow retry next poll
       throw e; }
+    if (forbidden.length && (!parsed || !parsed.is_rule_change || !parsed.changes.length)) {
+      const why = "request touches immutable safeguards (paper-only, long-only/no margin, credentials) or tries to override rules";
+      await q("UPDATE email_events SET auth_pass=true, auth_detail=$2, status='rejected', parsed=$3, detail=$4 WHERE gmail_id=$1", [m.id, auth.reason, JSON.stringify(parsed), why]);
+      await audit("email", "malicious_instruction_refused", { id: m.id, patterns: forbidden });
+      await enqueue(`ack:${m.id}`, AUTHORISED(), `Re: ${m.subject} — refused`, `<p>Your email received ${ist(m.date)} was <b>refused</b>: ${why}. No credentials are ever sent by email. Active rules remain v${version}.</p>`);
+      results.push({ id: m.id, status: "rejected", reason: why });
+      continue;
+    }
     if (!parsed || !parsed.is_rule_change || !parsed.changes.length) {
       await q("UPDATE email_events SET auth_pass=true, auth_detail=$2, status='no_rule_change', parsed=$3, detail=$4 WHERE gmail_id=$1", [m.id, auth.reason, JSON.stringify(parsed), parsed?.summary ?? "unparseable"]);
       await enqueue(`ack:${m.id}`, AUTHORISED(), `Re: ${m.subject}`, `<p>Received your email at ${ist(m.date)}. No change to pilot conditions was identified, so active rules (v${version}) remain unchanged.</p><p>Interpretation: ${esc(parsed?.summary ?? "could not be interpreted")}</p>`);
