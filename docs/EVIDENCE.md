@@ -44,6 +44,12 @@ All times IST unless marked. "Live" = real production services (Alpaca paper, Ne
 | Gemini invalid → daily report | deterministic template still sent | outbox id 6 sent (to approved test inbox) | PASS |
 | Neon unreachable → monitor | exits still possible | fell back to Alpaca-only emergency path | PASS (gap found and fixed) |
 
+## Signal-quality review (15 Dec, 00:30–00:45 IST)
+- **Finding:** 24/24 Gemini proposals rejected. 20 were SEC 8-Ks where Gemini saw only the EDGAR headline ("8-K - Company (Filer)") and item codes, so it could not judge substance; it defaulted to "none".
+- **Fix (input quality, not risk limits):** fetch the 8-K item text + Exhibit 99 press release, or the article body for news (`src/lib/fulltext.ts`); skip governance-only 8-Ks (Items 5.02/5.03/5.04/5.05/5.07/5.08/9.01/3.03) before Gemini.
+- **Dry-run result (`scripts/eval-signals.ts`, no orders):** 14 calls → 3 long signals at confidence 0.80 (CHRN revenue start, CIVB acquisition, CRVS positive Phase 2 data); correct "none" on CAPR (FDA CRL + 45% layoffs) and USAR (dilutive $300M offering), which the headline-only version could not see.
+- **Thresholds unchanged:** min_confidence 0.65, min_materiality 0.55, all nine checks. 25 same-day filings scored from headlines only were released once for re-evaluation (audit event `reevaluate_headline_only_filings`; original rows kept).
+
 ## Rubric checklist
 | Rubric | Weight | Status | Evidence |
 |---|---|---|---|
