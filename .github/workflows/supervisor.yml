@@ -1,0 +1,41 @@
+name: supervisor
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */3 * * *"   # backup restart if the self-dispatch chain ever breaks
+concurrency:
+  group: supervisor
+  cancel-in-progress: false
+permissions:
+  actions: write
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
+      ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      GMAIL_ADDRESS: ${{ vars.GMAIL_ADDRESS }}
+      AUTHORISED_SENDER: ${{ vars.AUTHORISED_SENDER }}
+      SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT }}
+      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+      TEST_INBOX: ${{ vars.TEST_INBOX }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsx scripts/supervisor.ts
+        continue-on-error: true
+      - name: Re-dispatch next supervisor window
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run supervisor.yml -R ${{ github.repository }}
