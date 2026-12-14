@@ -16,6 +16,8 @@ Pilot: $100,000 virtual · US trading days 14–18 Dec 2026 · target 20 complet
 | E. Learning: closed trade → realised P&L → bounded, sample-size-aware source score + history | with monitor | `src/jobs/learning.ts` |
 | F. Health: heartbeats, Gmail auth, unresolved orders, failed mail, outbox retry | hourly | `src/jobs/health.ts` |
 
+**Scheduler:** GitHub cron triggers did not fire on this new repo in the first ~50 min, so `supervisor.yml` runs `scripts/supervisor.ts` inside one GitHub Actions job for ~5h20m (ticking every minute, running each job at its interval), then re-dispatches itself; a 3-hourly cron restarts the chain if it ever breaks. Per-job cron workflows remain as an extra backup.
+
 All jobs use a persistent Neon lock (`job_locks`), a `job_runs` history row, a timeout, bounded retries, and idempotency keys (Alpaca `client_order_id`, email `dedupe_key` + RFC Message-ID reconciliation against Gmail Sent).
 
 ## Nine checks (`src/lib/checks.ts`)

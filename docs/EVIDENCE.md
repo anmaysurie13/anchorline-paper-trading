@@ -24,7 +24,7 @@ All times IST unless marked. "Live" = real production services (Alpaca paper, Ne
 | L4c | Duplicate processing | no re-apply | rerun left 2 rule versions, no duplicate ack | 23:50 | PASS |
 | L4d | Production ignores non-authorised sender | both test emails ignored, prod rules v1 10% | `ignored — sender anmay_surie@… not authorised`; prod rules v1 cap 0.1; no prod reply | 23:49 | PASS |
 | L5 | Quiet-day report | quiet explanation | L2 report was a quiet-day report ("no trades executed… N signals evaluated, M rejected") | 23:40 | PASS |
-| L6 | Real **scheduled** job runs (not manual) | cron-triggered runs appear | **None yet** as of 23:50; all workflows `active` | — | **BLOCKED / pending** |
+| L6 | Real scheduled job runs without laptop/browser | jobs run on their own | GitHub cron: **0 runs in first ~50 min** (all workflows active). Mitigation: self-chaining `supervisor` workflow (run 49362989396) ran monitor/email/trading/health at 00:10 IST unattended; repeat-cycle check below | 00:10 | PASS for supervisor first cycle; GitHub cron still unobserved |
 | L7 | Production Neon writes/reads | rows written by cloud jobs readable | job_runs, portfolio_snapshots, news_events, decisions written by Actions runs | 23:22–23:49 | PASS |
 | L8/9 | Paper order + fill + dashboard reconciliation | real paper order reconciled | No signal has passed the gate yet → no order exists. Not forced. | — | PENDING (will occur only on a genuine signal) |
 | L10 | News links open | each traded link HTTP 200–399 | enforced in C01 (`urlOpens`) before Gemini; no trade yet | — | PENDING |
@@ -40,7 +40,7 @@ All times IST unless marked. "Live" = real production services (Alpaca paper, Ne
 ## Known limitations / blockers
 1. **Pilot started before go-live.** System went live ~23:35 IST on 14 Dec (13:05 ET), mid-session of day 1. The day-1 pre-market report slot had passed; no backdated report or trades were created. First scheduled faculty report: 15 Dec 17:30 IST.
 2. **Gmail OAuth app is in Testing mode** (Publish requires branding pages). Refresh token valid 7 days → until ~21 Dec 23:30 IST, beyond the pilot. Health job alerts on auth failure. Recovery: re-run `scripts/gmail-auth.ts`, update `GOOGLE_REFRESH_TOKEN` secret.
-3. **Scheduled execution not yet observed** (L6). If GitHub cron remains unreliable, a free external trigger will be proposed for approval.
+3. **GitHub cron unreliable** on this repo → supervisor chain is the primary scheduler. Self re-dispatch at the end of each ~5h20m window is not yet observed (first one due ~05:30 IST 15 Dec); a 3-hourly cron backup also restarts it. Recovery: Actions → supervisor → Run workflow.
 4. 20 round trips is unlikely: ~3.5 entry days remain and every entry needs a genuine, verified news signal; trades are never forced.
 5. Family allocation is an **assumption (equal 1/14)** and labelled as such.
 6. API cost: all free tiers; Gemini tokens tracked in `api_usage`; cash cost $0.
