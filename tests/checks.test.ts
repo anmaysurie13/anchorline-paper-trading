@@ -92,3 +92,12 @@ describe("C01 issuer & host", () => {
   it("rejects foreign-language host", () => expect(hostTrusted("https://www.avanza.se/x")).toBe(false));
   it("rejects lookalike host", () => expect(hostTrusted("https://globenewswire.com.evil.io/x")).toBe(false));
 });
+
+import { filingItems, routineOnly } from "../src/lib/fulltext";
+describe("8-K substance filter", () => {
+  it("extracts item numbers", () => expect(filingItems("Item 2.02: Results Item 9.01: Exhibits")).toEqual(["2.02", "9.01"]));
+  it("skips governance-only filings", () => expect(routineOnly(["5.07"])).toBe(true));
+  it("skips director change + exhibits", () => expect(routineOnly(["5.02", "9.01"])).toBe(true));
+  it("keeps results and agreements", () => { expect(routineOnly(["2.02", "9.01"])).toBe(false); expect(routineOnly(["1.01"])).toBe(false); });
+  it("keeps unknown (no items parsed)", () => expect(routineOnly([])).toBe(false));
+});

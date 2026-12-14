@@ -3,6 +3,7 @@ import { alpaca, NewsItem } from "@/lib/alpaca";
 import { q, audit } from "@/lib/db";
 import { activeRules } from "@/lib/rules";
 import { proposeSignal, MODEL } from "@/lib/gemini";
+import { filingItems, routineOnly, filingText, articleText } from "@/lib/fulltext";
 import { c01NewsValidity, c02SignalQuality, c03Eligibility, c04Exposure, c05Cash, c09Integrity, CheckResult, hostTrusted, issuerMatch, sourceKey } from "@/lib/checks";
 import { nyDate } from "@/lib/time";
 import { reconcile, tradingDays } from "./reconcile";
@@ -82,6 +83,17 @@ export async function tradingJob() {
     const pre = c01NewsValidity({ ...it, urlOk, duplicateOfEarlier: false, issuerOk: true }, usAsset.symbol, new Date(), rules.max_news_age_hours);
     if (!pre.pass) { await q("UPDATE news_events SET c01_pass=false, c01_reason=$2 WHERE id=$1", [newsId, pre.reason]); continue; }
     it.symbols = [usAsset.symbol]; (it as { issuerName?: string }).issuerName = usAsset.name;
+
+    // 3b) substance: skip governance-only 8-Ks, then give Gemini the real filing/article text
+    if (it.source === "sec-edgar") {
+      const fi = filingItems(it.summary ?? "");
+      if (routineOnly(fi)) { await q("UPDATE news_events SET c01_pass=false, c01_reason=$2 WHERE id=$1", [newsId, `routine filing (Items ${fi.join(", ")}): governance/administrative, no catalyst`]); continue; }
+    }
+    const body = await (it.source === "sec-edgar" ? filingText(it.url) : articleText(it.url)).catch(() => "");
+    if (body.length > (it.summary ?? "").length) {
+      it.summary = `${it.summary ? it.summary + "\n\n" : ""}${body}`;
+      await q("UPDATE news_events SET summary=$2 WHERE id=$1", [newsId, it.summary.slice(0, 8000)]);
+    }
 
     // 4) Gemini proposes
     const score = Number((await q<{ score: string }>("SELECT score FROM source_scores WHERE source=$1", [it.source]))[0]?.score ?? 0.5);

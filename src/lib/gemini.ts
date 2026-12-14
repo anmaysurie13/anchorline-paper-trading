@@ -58,7 +58,7 @@ ticker must be one of the tagged symbols. evidence = short verbatim quotes from 
 Mention contradictory or risk evidence honestly. Never invent facts not in the article.`;
 
 export async function proposeSignal(a: { headline: string; summary: string; symbols: string[]; source: string; publishedAt: string; sourceScore: number; issuerName?: string }) {
-  const user = `Tagged symbols: ${a.symbols.join(", ")}\nUS-listed issuer for ${a.symbols[0]}: ${a.issuerName ?? "unknown"} (if the article is about a different company, direction must be "none")\nSource: ${a.source} (historical credibility ${a.sourceScore.toFixed(2)})\nPublished: ${a.publishedAt}\n<article>\n${a.headline}\n\n${(a.summary || "").slice(0, 3000)}\n</article>`;
+  const user = `Tagged symbols: ${a.symbols.join(", ")}\nUS-listed issuer for ${a.symbols[0]}: ${a.issuerName ?? "unknown"} (if the article is about a different company, direction must be "none")\nSource: ${a.source} (historical credibility ${a.sourceScore.toFixed(2)})\nPublished: ${a.publishedAt}\n<article>\n${a.headline}\n\n${(a.summary || "").slice(0, 7000)}\n</article>`;
   const { raw } = await generateJson(SIGNAL_SYSTEM, user, SIGNAL_SCHEMA);
   const parsed = SignalZ.safeParse(raw);
   return { raw, parsed: parsed.success ? parsed.data : null, error: parsed.success ? null : parsed.error.message };
