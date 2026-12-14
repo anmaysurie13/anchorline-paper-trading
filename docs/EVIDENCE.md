@@ -24,15 +24,35 @@ All times IST unless marked. "Live" = real production services (Alpaca paper, Ne
 | L4c | Duplicate processing | no re-apply | rerun left 2 rule versions, no duplicate ack | 23:50 | PASS |
 | L4d | Production ignores non-authorised sender | both test emails ignored, prod rules v1 10% | `ignored — sender anmay_surie@… not authorised`; prod rules v1 cap 0.1; no prod reply | 23:49 | PASS |
 | L5 | Quiet-day report | quiet explanation | L2 report was a quiet-day report ("no trades executed… N signals evaluated, M rejected") | 23:40 | PASS |
-| L6 | Real scheduled job runs without laptop/browser | jobs run on their own | GitHub cron: **0 runs in first ~50 min** (all workflows active). Mitigation: self-chaining `supervisor` workflow (run 49362989396) ran monitor/email/trading/health at 00:10 IST unattended; repeat-cycle check below | 00:10 | PASS for supervisor first cycle; GitHub cron still unobserved |
+| L6 | Real scheduled runs without laptop/browser | jobs run on their own | GitHub cron fired **0 runs** in first ~50 min (all workflows active). Self-chaining `supervisor` ran monitor/email/trading/health at 00:10 IST and repeated monitor at 00:20 unattended; on window end/cancel it re-dispatched itself (run 49366266894, triggered by `github-actions[bot]`) | 00:10–00:26 | PASS (supervisor); GitHub cron itself unreliable |
 | L7 | Production Neon writes/reads | rows written by cloud jobs readable | job_runs, portfolio_snapshots, news_events, decisions written by Actions runs | 23:22–23:49 | PASS |
 | L8/9 | Paper order + fill + dashboard reconciliation | real paper order reconciled | No signal has passed the gate yet → no order exists. Not forced. | — | PENDING (will occur only on a genuine signal) |
 | L10 | News links open | each traded link HTTP 200–399 | enforced in C01 (`urlOpens`) before Gemini; no trade yet | — | PENDING |
-| L11 | Exits continue if Gemini/Gmail fail | monitor has no Gemini/Gmail dependency | by code inspection (`monitor.ts` imports only Alpaca/Neon); live failure injection not run | — | PARTIAL (code-level) |
+| L11 | Exits continue if Gemini/Gmail/Neon fail | monitor unaffected | Gemini+Gmail invalid → monitor `ok`; Neon unreachable → Alpaca-only emergency exit path ran (`{"emergency":true}`) | 00:24–00:28 | PASS |
 | L12 | Retry does not duplicate | idempotent keys | email dedupe L4c PASS; order idempotency via `client_order_id` unit/code-level only | — | PARTIAL |
 | — | Trading pipeline end-to-end (Actions run 49355712271) | rule sync → reconcile → news → Gemini → gate | 8 signals evaluated; 0 approved (7 "no long signal", 1 confidence 0.6 < 0.65); no order | 23:35 | PASS (pipeline); quiet outcome |
 | — | Monitor in cloud (run 49353105295) | reconcile ok | `status: ok`; first attempt failed (empty secret, my error) → fixed | 23:22 | PASS |
 | — | Data integrity finding | foreign tickers colliding with US symbols must not trade | added issuer-name match (e.g. COR=Corticeira Amorim ≠ Cencora rejected) | 23:27 | FIXED |
+
+## Failure injection (live services, isolated Neon branch `acceptance-test`, `scripts/failure-test.ts`)
+| Failure | Expected | Actual | Result |
+|---|---|---|---|
+| Gemini invalid key → trading | no entries, job survives | status ok, 1 signal attempt then stop, 0 orders | PASS |
+| Gemini + Gmail invalid → monitor | mandatory exits unaffected | status ok | PASS |
+| Alpaca invalid key → trading | entries blocked | `blocked: "reconcile failed"` | PASS |
+| Gmail refresh token revoked → email | recorded, entries then blocked (rule sync), health alert | job_runs error `invalid_grant` | PASS |
+| Gemini invalid → daily report | deterministic template still sent | outbox id 6 sent (to approved test inbox) | PASS |
+| Neon unreachable → monitor | exits still possible | fell back to Alpaca-only emergency path | PASS (gap found and fixed) |
+
+## Rubric checklist
+| Rubric | Weight | Status | Evidence |
+|---|---|---|---|
+| Build: follows mandate | 90 | Paper-only allowlist; every entry from verified news (C01 incl. issuer match + working URL); 10% cap (C04); positive cash, no margin (C05); 3-trading-day exit (C06); written rationale + news link per trade; learning (C07); daily report incl. quiet days | sections above |
+| Build: runs unattended | | Supervisor chain on GitHub Actions + per-job cron backup; observed autonomous cycles and bot re-dispatch | L6 |
+| Build: handles exceptions | | locks, timeouts, retries, idempotent orders/emails, entries blocked on unsafe state, exits independent of Gemini/Gmail/Neon | failure table |
+| Build: interprets feedback | | Gmail instructions → DKIM auth → Gemini parse → bounded validation → versioned rules → ack (old/new/effective); injection refused | L4–L4d |
+| GitHub repo public & opens | 5 | https://github.com/anmaysurie13/anchorline-paper-trading | public |
+| Deployment opens | 5 | https://anchorline-paper-trading.vercel.app (no login) | L1 |
 
 ## Unit tests (mocked, not live)
 `npx vitest run` → 46 passed: C01 (stale, fake host, dead link, duplicate, future timestamp, untagged ticker, issuer collision), C02 (invalid schema, weak, unsupported ticker), C03 (closed market, outside pilot, duplicates, paused), C04/C05 (cap with slippage, reserved cash, insufficient cash), C06 (weekend-aware 3-day deadline, last-day close), C07 (bounded, sample-size-aware), C08 (spoofed From without DKIM, wrong sender, >10% rejected, immutable keys, injection phrases), C09 (blocks on rule-sync failure / unresolved orders).
