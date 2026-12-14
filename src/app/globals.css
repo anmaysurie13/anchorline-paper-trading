@@ -1,26 +1,48 @@
 @import "tailwindcss";
 
+/* Exchange-terminal palette (original design, inspired by trading-floor terminals) */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #07111f;
+  --panel: #0c1a2e;
+  --panel-2: #102341;
+  --line: #1c3357;
+  --text: #dbe5f3;
+  --muted: #8aa0bf;
+  --up: #00c076;
+  --down: #ff4d5e;
+  --accent: #f5b301;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel2: var(--panel-2);
+  --color-line: var(--line);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-accent: var(--accent);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
-}
+.num { font-family: var(--font-geist-mono), ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+
+@keyframes tape { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.tape-track { display: inline-flex; animation: tape 60s linear infinite; will-change: transform; }
+.tape:hover .tape-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .tape-track { animation: none; } }
+
+@keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.live-dot { animation: pulse-dot 1.6s ease-in-out infinite; }
+
+details > summary { list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+a { text-underline-offset: 2px; }

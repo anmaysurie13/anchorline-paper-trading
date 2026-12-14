@@ -43,6 +43,20 @@ export async function karthik() {
   }), null);
 }
 
+/** Ticker tape: real open positions and latest risk-gate decisions only (never mock prices). */
+export async function tickerItems() {
+  return safe(async () => {
+    const pos = await q<{ symbol: string; unrealized_pl: string; market_value: string }>("SELECT symbol, unrealized_pl, market_value FROM positions");
+    const dec = await q<{ ticker: string; approved: boolean; created_at: string }>("SELECT ticker, approved, created_at FROM decisions WHERE ticker IS NOT NULL ORDER BY id DESC LIMIT 14");
+    const snap = (await q<{ equity: string }>("SELECT equity FROM portfolio_snapshots ORDER BY taken_at DESC LIMIT 1"))[0];
+    return {
+      equity: snap ? Number(snap.equity) : null,
+      positions: pos.map((p) => { const mv = Number(p.market_value), pl = Number(p.unrealized_pl); return { symbol: p.symbol, pct: mv - pl ? (pl / (mv - pl)) * 100 : 0 }; }),
+      decisions: dec.map((d) => ({ ticker: d.ticker, approved: d.approved })),
+    };
+  }, { equity: null, positions: [], decisions: [] });
+}
+
 export async function family() {
   return safe(async () => ({
     alloc: (await q<{ family_code: string; display_name: string; share_pct: string; basis: string }>("SELECT * FROM family_allocations WHERE is_representative LIMIT 1"))[0] ?? null,
