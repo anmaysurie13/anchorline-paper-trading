@@ -74,14 +74,14 @@ export async function healthSnapshot() {
   const marketHours = wd >= 1 && wd <= 5 && mins >= 9 * 60 + 30 && mins <= 16 * 60;
   const maxGap: Record<string, number> = { email: 45, health: 120, ...(marketHours ? { monitor: 45, trading: 90 } : {}) };
   const jobs = await q<{ job: string; last_ok: string | null; last_status: string; age_min: string | null }>(
-    `SELECT j.job, (SELECT max(started_at) FROM job_runs WHERE job=j.job AND status=ok) last_ok,
+    `SELECT j.job, (SELECT max(started_at) FROM job_runs WHERE job=j.job AND status='ok') last_ok,
        (SELECT status FROM job_runs WHERE job=j.job ORDER BY id DESC LIMIT 1) last_status,
-       extract(epoch from now()-(SELECT max(started_at) FROM job_runs WHERE job=j.job AND status=ok))/60 age_min
-     FROM (VALUES (trading),(monitor),(email),(report),(health)) j(job)`);
+       extract(epoch from now()-(SELECT max(started_at) FROM job_runs WHERE job=j.job AND status='ok'))/60 age_min
+     FROM (VALUES ('trading'),('monitor'),('email'),('report'),('health')) j(job)`);
   const stale = jobs.filter((j) => maxGap[j.job] && (j.age_min == null || Number(j.age_min) > maxGap[j.job])).map((j) => j.job);
   const rule = (await q<{ version: number; rules: { halt?: boolean; entries_paused?: boolean } }>("SELECT version, rules FROM rule_versions WHERE is_active ORDER BY version DESC LIMIT 1"))[0];
   const mode = rule?.rules.halt ? "HALTED" : rule?.rules.entries_paused ? "PAUSED" : "ACTIVE";
-  const lastHealth = (await q<{ detail: { ok?: boolean; issues?: string[] } | null; started_at: string }>("SELECT detail, started_at FROM job_runs WHERE job=health AND status=ok ORDER BY id DESC LIMIT 1"))[0];
+  const lastHealth = (await q<{ detail: { ok?: boolean; issues?: string[] } | null; started_at: string }>("SELECT detail, started_at FROM job_runs WHERE job='health' AND status='ok' ORDER BY id DESC LIMIT 1"))[0];
   const failing = lastHealth?.detail?.issues ?? [];
   return {
     status: stale.length || failing.length ? "degraded" : "ok",

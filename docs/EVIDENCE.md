@@ -50,6 +50,21 @@ All times IST unless marked. "Live" = real production services (Alpaca paper, Ne
 - **Dry-run result (`scripts/eval-signals.ts`, no orders):** 14 calls → 3 long signals at confidence 0.80 (CHRN revenue start, CIVB acquisition, CRVS positive Phase 2 data); correct "none" on CAPR (FDA CRL + 45% layoffs) and USAR (dilutive $300M offering), which the headline-only version could not see.
 - **Thresholds unchanged:** min_confidence 0.65, min_materiality 0.55, all nine checks. 25 same-day filings scored from headlines only were released once for re-evaluation (audit event `reevaluate_headline_only_filings`; original rows kept).
 
+## Hardening from feature review (15 Dec, 11:45–12:05 IST)
+Compared feature coverage against the case requirements and a classmate build (features only, no code reused). Added:
+| Feature | Why | Verified |
+|---|---|---|
+| STOP / PAUSE / RESUME email commands (exact keyword, no model call); STOP sells everything via monitor | emergency control that works even when Gemini is down | unit tests (5) |
+| Drawdown brake (entries stop below $95k; exits continue) | portfolio-level safety | unit tests |
+| Verbatim evidence-quote check on every long signal | blocks hallucinated news reasons | unit tests (5) |
+| Gemini fallback model (3.5 Flash-Lite ×2 → 3.1 Flash-Lite ×2); failed items retried, not dropped | day-1 cycle lost to Gemini 503 | live: primary forced to fail, fallback answered 2/2 |
+| Candidate ranking before Gemini; EDGAR window 40→100 | day-1 budget spent on large-cap noise, filings scrolled out | unit tests |
+| Public `/api/health` (no secrets, 503 when degraded) + header mode badge | anyone can check the agent is alive | live 200, read-only role |
+| Health alerts as a GitHub issue (GitHub emails the owner), auto-closed on recovery | alerting without a new service | live: issue #1 raised on broken Gmail, closed when healthy |
+| `RUNBOOK.md` | operations, recovery, emergency controls | — |
+
+Also observed: supervisor self-renewed at window end twice unattended (00:29Z and 05:50Z runs, `github-actions[bot]`). GitHub cron still fired 0 times.
+
 ## Rubric checklist
 | Rubric | Weight | Status | Evidence |
 |---|---|---|---|
