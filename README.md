@@ -33,8 +33,16 @@ All jobs use a persistent Neon lock (`job_locks`), a `job_runs` history row, a t
 | C08 | Email rules | sender must equal `squad_1@pg27.mesaschool.co` with DKIM or SPF+DMARC pass; only whitelisted keys within hard bounds; paper-only/long-only/no-margin immutable; injection phrases refused |
 | C09 | Operational integrity | entries blocked if rule sync or reconciliation fails or orders unresolved; exits continue |
 
-## Dashboard (Vercel, read-only, no login)
-`/` Mr Anand summary · `/karthik` full ledger, news links, rationale, all checks, rules, email, costs, scheduler health · `/family` representative family (share is an **assumption: equal 1/14**, labelled).
+## Dashboard (Vercel, read-only, no login) — https://anchorline-paper-trading.vercel.app
+| Path | For | Shows |
+|---|---|---|
+| `/` | Mr Anand | value, return, cash, completed trades, system status, equity chart, risk summary |
+| `/karthik` | Karthik | full ledger with news links and rationale, nine-check results, rule versions, email log, costs, scheduler health |
+| `/family` | family representative | their share (an **assumption: equal 1/14**, labelled) and simplified activity |
+| `/demo` | anyone | **Demo mode**: three fictional pilot days replayed through the real decision code (approvals, every rejection type, 10% sizing, email rule change, injection refusal, PAUSE/RESUME, 3-day exits, learning). No network, database or broker |
+| `/api/health` | watchdogs | JSON health (no secrets), 503 when degraded |
+
+Operations and emergency controls (STOP / PAUSE / RESUME): see [`RUNBOOK.md`](RUNBOOK.md). Evidence: [`docs/EVIDENCE.md`](docs/EVIDENCE.md).
 
 ## Setup
 ```

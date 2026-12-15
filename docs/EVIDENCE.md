@@ -65,6 +65,9 @@ Compared feature coverage against the case requirements and a classmate build (f
 
 Also observed: supervisor self-renewed at window end twice unattended (00:29Z and 05:50Z runs, `github-actions[bot]`). GitHub cron still fired 0 times.
 
+## Demo mode (15 Dec)
+`/demo` replays 47 events over three fictional days through the production decision functions (`src/lib/demo.ts`): 3 approvals, rejections for syndicated duplicate (C01), hallucinated evidence (C02), no signal (C02), untrusted host (C01), stale news (C01), sub-$5 price (C03), paused entries (C03); unauthenticated email ignored, rule change v1→v2 applied, injection refused, PAUSE/RESUME; two mandatory 3-day exits with C07 score updates. 8 regression tests assert these outcomes (74 tests total). Verified in browser: playback, stepping and check panel render.
+
 ## Rubric checklist
 | Rubric | Weight | Status | Evidence |
 |---|---|---|---|
