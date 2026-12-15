@@ -25,6 +25,12 @@ async function Tape() {
   );
 }
 
+async function ModeBadge() {
+  const { data } = await tickerItems();
+  const cls = data.mode === "ACTIVE" ? "border-up/40 bg-up/10 text-up" : data.mode === "PAUSED" ? "border-accent/40 bg-accent/10 text-accent" : "border-down/40 bg-down/10 text-down";
+  return <a href="/api/health" title="Live system health (JSON, no secrets)" className={`rounded border px-2 py-0.5 text-[11px] font-semibold tracking-wider ${cls}`}>AGENT {data.mode}</a>;
+}
+
 export async function Shell({ active, children }: { active: string; children: ReactNode }) {
   const tabs = [["/", "Summary", "Mr Anand"], ["/karthik", "Investment Desk", "Karthik"], ["/family", "Family Portfolio", "Representative"]];
   return (
@@ -38,7 +44,7 @@ export async function Shell({ active, children }: { active: string; children: Re
               <div className="text-[11px] tracking-wider text-muted">US EQUITIES · 14–18 DEC 2026 · <span className="font-semibold text-accent">PAPER TRADING ONLY</span></div>
             </div>
           </div>
-          <MarketClock />
+          <div className="flex items-center gap-3"><ModeBadge /><MarketClock /></div>
         </div>
         <Tape />
         <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4" aria-label="Dashboard views">

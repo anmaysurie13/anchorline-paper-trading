@@ -14,7 +14,7 @@ async function cikToTicker() {
 
 /** Latest 8-K filings via EDGAR Atom feed, mapped to tickers. */
 export async function recentFilings() {
-  const r = await fetch("https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&company=&dateb=&owner=include&count=40&output=atom",
+  const r = await fetch("https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&company=&dateb=&owner=include&count=100&output=atom",
     { headers: { "User-Agent": UA() }, signal: AbortSignal.timeout(15000) });
   await trackUsage("sec_edgar", { errors: r.ok ? 0 : 1 });
   if (!r.ok) return [];

@@ -24,5 +24,30 @@ export async function healthJob() {
   const rep = await q("SELECT 1 FROM daily_reports d JOIN email_outbox o ON o.id=d.outbox_id WHERE d.report_date=$1 AND o.status='sent'", [today]);
   const flushed = await flushOutbox();
   if (issues.length) await audit("health", "issues", issues);
-  return { ok: issues.length === 0, issues, gmail: gm.ok ? gm.email : null, todaysReportSent: rep.length > 0, flushed };
+  const alert = await githubAlert(issues).catch((e) => ({ error: String(e).slice(0, 200) }));
+  return { ok: issues.length === 0, issues, gmail: gm.ok ? gm.email : null, todaysReportSent: rep.length > 0, flushed, alert };
+}
+
+/** Alerting without a new service: one open GitHub issue while unhealthy (GitHub emails the repo owner), closed on recovery. */
+const ALERT_TITLE = "Anchorline health alert";
+async function githubAlert(issues: string[]) {
+  const token = process.env.ALERT_GH_TOKEN, repo = process.env.GITHUB_REPOSITORY;
+  if (!token || !repo) return { skipped: "not running in GitHub Actions" };
+  const gh = (path: string, init: RequestInit = {}) => fetch(`https://api.github.com/repos/${repo}${path}`, {
+    ...init, headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json" }, signal: AbortSignal.timeout(15000),
+  });
+  const open = ((await (await gh("/issues?state=open&labels=health-alert&per_page=5")).json()) as { number: number; title: string }[]).find((i) => i.title === ALERT_TITLE);
+  const stamp = new Date().toISOString().slice(0, 16) + "Z";
+  if (issues.length) {
+    const body = `${stamp}: ${issues.map((i) => "- " + i).join("\n")}\n\nNo secrets are included. See README (Operations) and the Investment Desk view.`;
+    if (open) await gh(`/issues/${open.number}/comments`, { method: "POST", body: JSON.stringify({ body }) });
+    else await gh("/issues", { method: "POST", body: JSON.stringify({ title: ALERT_TITLE, body, labels: ["health-alert"] }) });
+    return { raised: true };
+  }
+  if (open) {
+    await gh(`/issues/${open.number}/comments`, { method: "POST", body: JSON.stringify({ body: `${stamp}: all checks healthy again; closing.` }) });
+    await gh(`/issues/${open.number}`, { method: "PATCH", body: JSON.stringify({ state: "closed" }) });
+    return { closed: open.number };
+  }
+  return { ok: true };
 }

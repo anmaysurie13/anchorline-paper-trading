@@ -37,8 +37,8 @@ export async function emergencyExitsAlpacaOnly() {
  */
 export async function monitorJob() {
   const rec = await reconcile();
-  let maxDays = 3, pilotEnd = "2026-12-18", maxPct = 0.10;
-  try { const { rules } = await activeRules(); maxDays = rules.max_holding_trading_days; pilotEnd = rules.pilot_end; maxPct = rules.max_position_pct; } catch {}
+  let maxDays = 3, pilotEnd = "2026-12-18", maxPct = 0.10, halt = false;
+  try { const { rules } = await activeRules(); maxDays = rules.max_holding_trading_days; pilotEnd = rules.pilot_end; maxPct = rules.max_position_pct; halt = rules.halt; } catch {}
   const clock = await alpaca.clock();
   const today = nyDate();
   const days = await tradingDays();
@@ -58,7 +58,8 @@ export async function monitorJob() {
     const exposureBreach = pct > maxPct + 0.02; // drift after price moves: trim back
     if (!clock.is_open) { actions.push({ symbol: p.symbol, held, c06: c06.reason, note: "market closed" }); continue; }
     let qty = 0, reason = "";
-    if (!c06.pass) { qty = Number(p.qty); reason = c06.reason; }
+    if (halt) { qty = Number(p.qty); reason = "HALT (STOP instruction from authorised sender): sell everything"; }
+    else if (!c06.pass) { qty = Number(p.qty); reason = c06.reason; }
     else if (exposureBreach) { qty = Math.ceil(Number(p.qty) - (maxPct * rec.equity) / Number(p.current_price)); reason = `exposure ${(pct * 100).toFixed(1)}% above cap: trim`; }
     if (qty <= 0) { actions.push({ symbol: p.symbol, held, ok: c06.reason }); continue; }
     const pending = await q("SELECT 1 FROM orders WHERE symbol=$1 AND side='sell' AND status NOT IN ('filled','canceled','expired','rejected')", [p.symbol]);

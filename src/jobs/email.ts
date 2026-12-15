@@ -4,6 +4,7 @@ import { c08Authenticate, FORBIDDEN_EMAIL_PATTERNS } from "@/lib/checks";
 import { parseInstruction } from "@/lib/gemini";
 import { activeRules, validatePatch } from "@/lib/rules";
 import { ist } from "@/lib/time";
+import { COMMANDS, commandKeyword, type Command } from "@/lib/commands";
 
 export const AUTHORISED = () => (process.env.AUTHORISED_SENDER || "squad_1@pg27.mesaschool.co").toLowerCase();
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -22,6 +23,9 @@ export async function processEmail() {
       results.push({ id: m.id, status: "ignored", reason: auth.reason });
       continue; // never reply to unauthenticated senders
     }
+    // Emergency commands: exact keyword in the subject (or first body line), handled by code with no model call.
+    const cmd = commandKeyword(m.subject, m.body);
+    if (cmd) { results.push(await applyCommand(cmd, m, auth.reason)); continue; }
     const forbidden = FORBIDDEN_EMAIL_PATTERNS.filter((p) => p.test(m.body + " " + m.subject)).map(String);
     const { version, rules } = await activeRules();
     let parsed;
@@ -74,4 +78,24 @@ export async function processEmail() {
   }
   const sent = await flushOutbox();
   return { polled: msgs.length, results, sent };
+}
+
+async function applyCommand(cmd: Command, m: { id: string; subject: string; date: string }, authDetail: string) {
+  const { version, rules } = await activeRules();
+  const v = validatePatch(rules, COMMANDS[cmd].patch);
+  if (!v.ok) throw new Error("command patch invalid: " + v.errors.join("; "));
+  let label = `rules v${version} unchanged (already in effect)`, newVersion = version, effective = new Date().toISOString();
+  if (v.changed.length) {
+    const nv = await q<{ version: number; effective_at: string }>(
+      `WITH off AS (UPDATE rule_versions SET is_active=false WHERE is_active)
+       INSERT INTO rule_versions(rules,changed_keys,source) VALUES($1,$2,$3) RETURNING version, effective_at`,
+      [JSON.stringify(v.rules), v.changed, `email-command:${cmd}:${m.id}`]);
+    newVersion = nv[0].version; effective = nv[0].effective_at; label = `rules v${version} -> v${newVersion}`;
+  }
+  await q("UPDATE email_events SET auth_pass=true, auth_detail=$2, status=$3, parsed=$4, detail=$5 WHERE gmail_id=$1",
+    [m.id, authDetail, "applied", JSON.stringify({ command: cmd }), `${cmd}: ${label}`]);
+  await audit("email", "command_" + cmd.toLowerCase(), { id: m.id, from: version, to: newVersion });
+  await enqueue(`ack:${m.id}`, AUTHORISED(), `Re: ${m.subject} - ${cmd} applied (rules v${newVersion})`,
+    `<p><b>${cmd}</b> received ${ist(m.date)} and applied ${ist(effective)}: ${COMMANDS[cmd].text}.</p><p>${label}. Send RESUME to undo. Paper-only, long-only and no-margin safeguards are unchanged.</p>`);
+  return { id: m.id, status: "applied", command: cmd, version: newVersion };
 }

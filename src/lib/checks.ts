@@ -146,3 +146,18 @@ export function c09Integrity(o: { reconciled: boolean; rulesSynced: boolean; sta
   if (o.unresolvedOrders > 0) return no(`${o.unresolvedOrders} unresolved orders`);
   return ok("reconciled, rules synced, data fresh");
 }
+
+/** Anti-hallucination: at least one of Gemini's evidence quotes must appear (whitespace/case-normalised) in the source text. */
+export function evidenceInText(evidence: string[] | undefined, text: string) {
+  const norm = (s: string) => s.toLowerCase().replace(/[“”"'‘’]/g, "").replace(/\s+/g, " ").trim();
+  const t = norm(text);
+  return (evidence ?? []).some((e) => { const n = norm(e).replace(/^\.+|\.+$/g, ""); return n.length >= 12 && t.includes(n); });
+}
+
+/** Candidate order before Gemini (budget is limited): substantive 8-Ks, then issuer press wires, then other news; newest first. */
+const WIRES = ["globenewswire.com", "businesswire.com", "prnewswire.com", "accessnewswire.com", "accesswire.com"];
+export function candidatePriority(it: { source: string; summary?: string; publishedAt: string }) {
+  const items = [...(it.summary ?? "").matchAll(/Item\s+(\d\.\d{2})/gi)].map((m) => m[1]);
+  const tier = it.source === "sec-edgar" ? (items.some((i) => ["1.01", "2.01", "2.02", "7.01", "8.01"].includes(i)) ? 0 : 2) : WIRES.includes(it.source) ? 1 : 3;
+  return tier * 1e13 - new Date(it.publishedAt).getTime();
+}

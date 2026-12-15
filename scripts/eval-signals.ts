@@ -23,7 +23,7 @@ import { proposeSignal } from "../src/lib/gemini";
     const summary = body.startsWith("ERR") ? it.summary : `${it.summary}\n\n${body}`;
     calls++;
     const r = await proposeSignal({ ...it, symbols: [asset.symbol], summary, sourceScore: 0.5, issuerName: asset.name });
-    const s = r.parsed;
+    const s = r.parsed; console.log("model used:", r.model);
     console.log(`\n${s?.direction} c=${s?.confidence} m=${s?.materiality} ${asset.symbol} [${it.source}] text=${body.startsWith("ERR") ? body.slice(0, 40) : body.length + "ch"}\n  ${it.headline.slice(0, 110)}\n  -> ${s?.rationale?.slice(0, 260)}`);
   }
   console.log(`\nitems=${items.length} gemini_calls=${calls} routine_skipped=${routine} issuer_mismatch=${noIssuer}`);

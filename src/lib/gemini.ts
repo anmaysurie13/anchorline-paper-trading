@@ -3,29 +3,33 @@ import { z } from "zod";
 import { trackUsage } from "./db";
 
 export const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+export const FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.1-flash-lite";
 let client: GoogleGenAI | null = null;
 function ai() {
   if (!process.env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY not set");
   return (client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }));
 }
 
-async function generateJson(system: string, user: string, schema: object): Promise<{ raw: unknown; text: string }> {
+/** Primary model twice, then the fallback model twice (503 "high demand" / 429 quota are common on the free tier). */
+async function generateJson(system: string, user: string, schema: object): Promise<{ raw: unknown; text: string; model: string }> {
   let lastErr: unknown;
-  for (let i = 0; i < 3; i++) {
+  const plan = [MODEL, MODEL, FALLBACK_MODEL, FALLBACK_MODEL];
+  for (let i = 0; i < plan.length; i++) {
+    const model = plan[i];
     try {
       const res = await ai().models.generateContent({
-        model: MODEL,
+        model,
         contents: user,
         config: { systemInstruction: system, responseMimeType: "application/json", responseSchema: schema, temperature: 0.1 },
       });
       const u = res.usageMetadata;
       await trackUsage("gemini", { tokensIn: u?.promptTokenCount ?? 0, tokensOut: u?.candidatesTokenCount ?? 0, cost: 0 });
       const text = res.text ?? "";
-      return { raw: JSON.parse(text), text };
+      return { raw: JSON.parse(text), text, model };
     } catch (e) {
       lastErr = e;
       await trackUsage("gemini", { errors: 1 });
-      await new Promise((r) => setTimeout(r, 2000 * 2 ** i));
+      if (i < plan.length - 1) await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
     }
   }
   throw lastErr;
@@ -59,9 +63,9 @@ Mention contradictory or risk evidence honestly. Never invent facts not in the a
 
 export async function proposeSignal(a: { headline: string; summary: string; symbols: string[]; source: string; publishedAt: string; sourceScore: number; issuerName?: string }) {
   const user = `Tagged symbols: ${a.symbols.join(", ")}\nUS-listed issuer for ${a.symbols[0]}: ${a.issuerName ?? "unknown"} (if the article is about a different company, direction must be "none")\nSource: ${a.source} (historical credibility ${a.sourceScore.toFixed(2)})\nPublished: ${a.publishedAt}\n<article>\n${a.headline}\n\n${(a.summary || "").slice(0, 7000)}\n</article>`;
-  const { raw } = await generateJson(SIGNAL_SYSTEM, user, SIGNAL_SCHEMA);
+  const { raw, model } = await generateJson(SIGNAL_SYSTEM, user, SIGNAL_SCHEMA);
   const parsed = SignalZ.safeParse(raw);
-  return { raw, parsed: parsed.success ? parsed.data : null, error: parsed.success ? null : parsed.error.message };
+  return { raw, model, parsed: parsed.success ? parsed.data : null, error: parsed.success ? null : parsed.error.message };
 }
 
 /* ---------- Email instruction parsing ---------- */

@@ -4,13 +4,13 @@ import { q, audit } from "@/lib/db";
 import { activeRules } from "@/lib/rules";
 import { proposeSignal, MODEL } from "@/lib/gemini";
 import { filingItems, routineOnly, filingText, articleText } from "@/lib/fulltext";
-import { c01NewsValidity, c02SignalQuality, c03Eligibility, c04Exposure, c05Cash, c09Integrity, CheckResult, hostTrusted, issuerMatch, sourceKey } from "@/lib/checks";
+import { c01NewsValidity, c02SignalQuality, c03Eligibility, c04Exposure, c05Cash, c09Integrity, CheckResult, hostTrusted, issuerMatch, sourceKey, evidenceInText, candidatePriority } from "@/lib/checks";
 import { nyDate } from "@/lib/time";
 import { reconcile, tradingDays } from "./reconcile";
 import { processEmail } from "./email";
 import { recentFilings } from "@/lib/edgar";
 
-const MAX_SIGNALS_PER_RUN = 8; // Gemini free-tier budget guard
+const MAX_SIGNALS_PER_RUN = 12; // Gemini free-tier budget guard
 
 export function headlineHash(h: string) {
   return createHash("sha256").update(h.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim()).digest("hex").slice(0, 32);
@@ -43,6 +43,9 @@ export async function tradingJob() {
   if (!integrity.pass) return { blocked: integrity.reason };
   if (!clock.is_open) return { skipped: "market closed" };
   if (today < rules.pilot_start || today > rules.pilot_end) return { skipped: "outside pilot window" };
+  if (rules.halt) return { blocked: "HALT in effect (STOP instruction): no new entries" };
+  const floor = 100_000 * (1 - rules.max_drawdown_pct);
+  if (rec.equity < floor) { await audit("trading", "drawdown_brake", { equity: rec.equity, floor }); return { blocked: `drawdown brake: equity ${rec.equity.toFixed(0)} below ${floor.toFixed(0)}; entries paused, exits continue` }; }
 
   // 3) collect news (Alpaca/Benzinga + SEC 8-K filings)
   const since = new Date(Date.now() - rules.max_news_age_hours * 3600_000).toISOString();
@@ -51,7 +54,8 @@ export async function tradingJob() {
   const items = [
     ...news.filter((n) => n.symbols.length > 0 && n.symbols.length <= 3).map((n) => ({ source: sourceKey(n.url), providerId: `alpaca:${n.id}`, headline: n.headline, summary: n.summary, url: n.url, symbols: n.symbols, publishedAt: n.created_at })),
     ...filings,
-  ].filter((it) => hostTrusted(it.url)); // untrusted/foreign hosts never reach Gemini (quota) or the gate
+  ].filter((it) => hostTrusted(it.url)) // untrusted/foreign hosts never reach Gemini (quota) or the gate
+   .sort((a, b) => candidatePriority(a) - candidatePriority(b));
 
   let signalsUsed = 0;
   const outcomes: Record<string, unknown>[] = [];
@@ -100,12 +104,17 @@ export async function tradingJob() {
     signalsUsed++;
     let sig;
     try { sig = await proposeSignal({ ...it, summary: it.summary ?? "", sourceScore: score, issuerName: usAsset.name }); }
-    catch (e) { await audit("trading", "gemini_failed", { newsId, e: String(e) }); break; } // Gemini down: no entries, exits unaffected
+    catch (e) {
+      // Gemini down: no entries this run, exits unaffected. Release the item so a later run evaluates it (it ages out after max_news_age_hours).
+      await audit("trading", "gemini_failed", { newsId, e: String(e).slice(0, 300) });
+      await q("DELETE FROM news_events WHERE id=$1", [newsId]);
+      break;
+    }
     const s = sig.parsed;
     const sigRow = await q<{ id: number }>(
       `INSERT INTO signals(news_event_id,ticker,direction,confidence,materiality,rationale,evidence,contradictory_evidence,model,raw,schema_valid,error)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-      [newsId, s?.ticker, s?.direction, s?.confidence, s?.materiality, s?.rationale, JSON.stringify(s?.evidence ?? []), s?.contradictory_evidence, MODEL, JSON.stringify(sig.raw), !!s, sig.error]);
+      [newsId, s?.ticker, s?.direction, s?.confidence, s?.materiality, s?.rationale, JSON.stringify(s?.evidence ?? []), s?.contradictory_evidence, sig.model ?? MODEL, JSON.stringify(sig.raw), !!s, sig.error]);
     const signalId = sigRow[0].id;
     const ticker = s?.ticker ?? it.symbols[0];
 
@@ -116,6 +125,8 @@ export async function tradingJob() {
     // source credibility scales the bar: weak sources need more confidence
     const adjRules = { ...rules, min_confidence: Math.min(0.95, rules.min_confidence + (0.5 - score) * 0.3) };
     checks.C02 = c02SignalQuality(s, !!s, it.symbols, adjRules);
+    if (checks.C02.pass && !evidenceInText(s?.evidence, `${it.headline} ${it.summary ?? ""}`))
+      checks.C02 = { pass: false, reason: "C02: evidence quote not found verbatim in the source text (possible hallucination)" };
     let qty = 0, notional = 0, price: number | null = null;
     if (checks.C01.pass && checks.C02.pass) {
       const [asset, trade] = await Promise.all([alpaca.asset(ticker), alpaca.latestTrade(ticker).catch(() => null)]);

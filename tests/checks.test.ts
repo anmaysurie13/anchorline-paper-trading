@@ -101,3 +101,37 @@ describe("8-K substance filter", () => {
   it("keeps results and agreements", () => { expect(routineOnly(["2.02", "9.01"])).toBe(false); expect(routineOnly(["1.01"])).toBe(false); });
   it("keeps unknown (no items parsed)", () => expect(routineOnly([])).toBe(false));
 });
+
+import { evidenceInText, candidatePriority } from "../src/lib/checks";
+import { commandKeyword } from "../src/lib/commands";
+import { RulesSchema } from "../src/lib/rules";
+describe("evidence verification (anti-hallucination)", () => {
+  const text = "Civista Bancshares announced it will acquire Farmers Financial, expecting 10% EPS accretion in 2028.";
+  it("accepts a verbatim quote", () => expect(evidenceInText(["expecting 10% EPS accretion in 2028"], text)).toBe(true));
+  it("ignores case and whitespace", () => expect(evidenceInText(["WILL  ACQUIRE farmers financial"], text)).toBe(true));
+  it("rejects an invented quote", () => expect(evidenceInText(["raised full-year guidance by 20%"], text)).toBe(false));
+  it("rejects trivially short quotes", () => expect(evidenceInText(["10%"], text)).toBe(false));
+  it("rejects empty evidence", () => expect(evidenceInText([], text)).toBe(false));
+});
+describe("candidate priority", () => {
+  const t = "2026-12-15T15:00:00Z";
+  it("substantive 8-K before press wire before other news", () => {
+    const f = candidatePriority({ source: "sec-edgar", summary: "Item 2.02 Results", publishedAt: t });
+    const w = candidatePriority({ source: "globenewswire.com", publishedAt: t });
+    const n = candidatePriority({ source: "marketscreener.com", publishedAt: t });
+    expect(f < w && w < n).toBe(true);
+  });
+  it("newer first within a tier", () => expect(candidatePriority({ source: "x.com", publishedAt: "2026-12-15T16:00:00Z" }) < candidatePriority({ source: "x.com", publishedAt: t })).toBe(true));
+});
+describe("emergency email commands", () => {
+  it("STOP in subject", () => expect(commandKeyword("STOP", "")).toBe("STOP"));
+  it("Re: pause.", () => expect(commandKeyword("Re: pause.", "")).toBe("PAUSE"));
+  it("first body line", () => expect(commandKeyword("Update", "\n RESUME \nthanks")).toBe("RESUME"));
+  it("not a sentence containing stop", () => expect(commandKeyword("Please stop buying tech", "")).toBeNull());
+  it("ordinary email", () => expect(commandKeyword("Pilot condition change", "max position 8%")).toBeNull());
+});
+describe("new rule keys", () => {
+  it("defaults are valid", () => expect(RulesSchema.safeParse(DEFAULT_RULES).success).toBe(true));
+  it("drawdown brake bounded", () => expect(validatePatch(DEFAULT_RULES, { max_drawdown_pct: 0.5 }).ok).toBe(false));
+  it("halt can be set", () => expect(validatePatch(DEFAULT_RULES, { halt: true }).ok).toBe(true));
+});

@@ -49,12 +49,14 @@ export async function tickerItems() {
     const pos = await q<{ symbol: string; unrealized_pl: string; market_value: string }>("SELECT symbol, unrealized_pl, market_value FROM positions");
     const dec = await q<{ ticker: string; approved: boolean; created_at: string }>("SELECT ticker, approved, created_at FROM decisions WHERE ticker IS NOT NULL ORDER BY id DESC LIMIT 14");
     const snap = (await q<{ equity: string }>("SELECT equity FROM portfolio_snapshots ORDER BY taken_at DESC LIMIT 1"))[0];
+    const rv = (await q<{ rules: { halt?: boolean; entries_paused?: boolean } }>("SELECT rules FROM rule_versions WHERE is_active ORDER BY version DESC LIMIT 1"))[0];
     return {
+      mode: rv?.rules.halt ? "HALTED" : rv?.rules.entries_paused ? "PAUSED" : "ACTIVE",
       equity: snap ? Number(snap.equity) : null,
       positions: pos.map((p) => { const mv = Number(p.market_value), pl = Number(p.unrealized_pl); return { symbol: p.symbol, pct: mv - pl ? (pl / (mv - pl)) * 100 : 0 }; }),
       decisions: dec.map((d) => ({ ticker: d.ticker, approved: d.approved })),
     };
-  }, { equity: null, positions: [], decisions: [] });
+  }, { mode: "UNKNOWN", equity: null as number | null, positions: [] as { symbol: string; pct: number }[], decisions: [] as { ticker: string; approved: boolean }[] });
 }
 
 export async function family() {
@@ -63,4 +65,29 @@ export async function family() {
     activity: await q<{ symbol: string; status: string; entry_at: string; exit_at: string; realized_pl: string; headline: string }>(
       "SELECT l.symbol, l.status, l.entry_at, l.exit_at, l.realized_pl, n.headline FROM trade_lifecycles l LEFT JOIN news_events n ON n.id=l.news_event_id WHERE l.status IN ('open','exiting','closed') ORDER BY l.id DESC LIMIT 20"),
   }), null);
+}
+
+/** Public health snapshot (no secrets): heartbeats, operating mode, last health findings. */
+export async function healthSnapshot() {
+  const ny = new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" }));
+  const mins = ny.getHours() * 60 + ny.getMinutes(), wd = ny.getDay();
+  const marketHours = wd >= 1 && wd <= 5 && mins >= 9 * 60 + 30 && mins <= 16 * 60;
+  const maxGap: Record<string, number> = { email: 45, health: 120, ...(marketHours ? { monitor: 45, trading: 90 } : {}) };
+  const jobs = await q<{ job: string; last_ok: string | null; last_status: string; age_min: string | null }>(
+    `SELECT j.job, (SELECT max(started_at) FROM job_runs WHERE job=j.job AND status=ok) last_ok,
+       (SELECT status FROM job_runs WHERE job=j.job ORDER BY id DESC LIMIT 1) last_status,
+       extract(epoch from now()-(SELECT max(started_at) FROM job_runs WHERE job=j.job AND status=ok))/60 age_min
+     FROM (VALUES (trading),(monitor),(email),(report),(health)) j(job)`);
+  const stale = jobs.filter((j) => maxGap[j.job] && (j.age_min == null || Number(j.age_min) > maxGap[j.job])).map((j) => j.job);
+  const rule = (await q<{ version: number; rules: { halt?: boolean; entries_paused?: boolean } }>("SELECT version, rules FROM rule_versions WHERE is_active ORDER BY version DESC LIMIT 1"))[0];
+  const mode = rule?.rules.halt ? "HALTED" : rule?.rules.entries_paused ? "PAUSED" : "ACTIVE";
+  const lastHealth = (await q<{ detail: { ok?: boolean; issues?: string[] } | null; started_at: string }>("SELECT detail, started_at FROM job_runs WHERE job=health AND status=ok ORDER BY id DESC LIMIT 1"))[0];
+  const failing = lastHealth?.detail?.issues ?? [];
+  return {
+    status: stale.length || failing.length ? "degraded" : "ok",
+    mode, paper_only: true, rules_version: rule?.version ?? null, market_hours: marketHours,
+    stale_jobs: stale, failing, last_health_check: lastHealth?.started_at ?? null,
+    jobs: jobs.map((j) => ({ job: j.job, last_ok: j.last_ok, last_status: j.last_status, minutes_since_ok: j.age_min == null ? null : Math.round(Number(j.age_min)) })),
+    checked_at: new Date().toISOString(),
+  };
 }

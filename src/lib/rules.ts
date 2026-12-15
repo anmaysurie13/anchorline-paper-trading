@@ -17,6 +17,8 @@ export const RulesSchema = z.object({
   pilot_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   pilot_end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   min_price: z.number().min(1).max(1000),
+  halt: z.boolean(),                                         // STOP: no entries, monitor sells everything
+  max_drawdown_pct: z.number().min(0.01).max(0.2),           // brake: equity below start*(1-x) pauses entries
 });
 export type Rules = z.infer<typeof RulesSchema>;
 
@@ -35,6 +37,8 @@ export const DEFAULT_RULES: Rules = {
   pilot_start: "2026-12-14",
   pilot_end: "2026-12-18",
   min_price: 5,
+  halt: false,
+  max_drawdown_pct: 0.05,
 };
 
 /** Hard safety facts that no rule change may alter. */
