@@ -135,3 +135,32 @@ describe("new rule keys", () => {
   it("drawdown brake bounded", () => expect(validatePatch(DEFAULT_RULES, { max_drawdown_pct: 0.5 }).ok).toBe(false));
   it("halt can be set", () => expect(validatePatch(DEFAULT_RULES, { halt: true }).ok).toBe(true));
 });
+
+import { runDemo } from "../src/lib/demo";
+describe("demo mode replays through the real gate", () => {
+  const ev = runDemo();
+  const gate = (t: string) => ev.find((e) => e.kind === "gate" && e.title.startsWith(t))!;
+  it("approves the strong catalyst", () => expect(gate("NWBX approved").verdict).toBe("approved"));
+  it("rejects syndicated duplicate at C01", () => expect(ev.some((e) => e.title === "NWBX rejected at C01")).toBe(true));
+  it("catches hallucinated evidence at C02", () => expect(gate("HLMR").checks!.C02.reason).toMatch(/evidence quote not found/));
+  it("rejects untrusted host, stale news, penny stock", () => {
+    expect(gate("PYRX").checks!.C01.reason).toMatch(/untrusted/);
+    expect(gate("OKAN").checks!.C01.reason).toMatch(/stale/);
+    expect(gate("BRWN").checks!.C03.reason).toMatch(/below \$5/);
+  });
+  it("each entry respects the cap in force when bought; nothing ever exceeds the 10% case limit", () => {
+    for (const e of ev.filter((x) => x.kind === "order")) {
+      const p = e.positions[e.positions.length - 1];
+      expect((p.qty * p.avg) / e.equity).toBeLessThanOrEqual(e.maxPositionPct + 1e-9);
+    }
+    for (const e of ev) for (const p of e.positions) expect((p.qty * p.price) / e.equity).toBeLessThanOrEqual(0.10);
+  });
+  it("cash never goes negative", () => expect(ev.every((e) => e.cash > 0)).toBe(true));
+  it("exits within 3 trading days", () => { for (const e of ev) for (const p of e.positions) expect(e.day - p.day).toBeLessThan(3); });
+  it("email: outsider ignored, change applied, injection refused, PAUSE blocks entries", () => {
+    expect(ev.some((e) => e.verdict === "ignored")).toBe(true);
+    expect(ev.some((e) => e.title.startsWith("Rule change applied"))).toBe(true);
+    expect(ev.some((e) => e.title.startsWith("Refused"))).toBe(true);
+    expect(gate("LMNA").checks!.C03.reason).toMatch(/paused/);
+  });
+});

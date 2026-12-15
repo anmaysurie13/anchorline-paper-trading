@@ -32,7 +32,7 @@ async function ModeBadge() {
 }
 
 export async function Shell({ active, children }: { active: string; children: ReactNode }) {
-  const tabs = [["/", "Summary", "Mr Anand"], ["/karthik", "Investment Desk", "Karthik"], ["/family", "Family Portfolio", "Representative"]];
+  const tabs = [["/", "Summary", "Mr Anand"], ["/karthik", "Investment Desk", "Karthik"], ["/family", "Family Portfolio", "Representative"], ["/demo", "Demo", "Simulation"]];
   return (
     <div className="min-h-screen bg-bg text-ink">
       <header className="border-b border-line bg-gradient-to-b from-[#0b1d38] to-bg">
